@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" fill="none">
+  <!-- Outer subtle consensus ring (with >12% margin) -->
+  <circle cx="128" cy="134" r="74" stroke="#64748B" stroke-width="6" stroke-dasharray="14 10" opacity="0.65" />
+
+  <!-- Connecting deliberation lines -->
+  <line x1="128" y1="60" x2="128" y2="112" stroke="#3B82F6" stroke-width="6" stroke-linecap="round" />
+  <line x1="64" y1="171" x2="109" y2="145" stroke="#F59E0B" stroke-width="6" stroke-linecap="round" />
+  <line x1="192" y1="171" x2="147" y2="145" stroke="#10B981" stroke-width="6" stroke-linecap="round" />
+
+  <!-- Central Consensus Hub (Hexagon) -->
+  <polygon points="128,108 150.5,121 150.5,147 128,160 105.5,147 105.5,121" fill="#6366F1" stroke="#EEF2FF" stroke-width="5" stroke-linejoin="round" />
+  <path d="M119 134L125.5 140.5L138 128" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Top Model Node (Blue) -->
+  <circle cx="128" cy="56" r="24" fill="#3B82F6" stroke="#EFF6FF" stroke-width="5" />
+  <circle cx="128" cy="56" r="8" fill="#FFFFFF" />
+
+  <!-- Bottom-Left Model Node (Amber) -->
+  <circle cx="62" cy="172" r="24" fill="#F59E0B" stroke="#FFFBEB" stroke-width="5" />
+  <circle cx="62" cy="172" r="8" fill="#FFFFFF" />
+
+  <!-- Bottom-Right Model Node (Emerald) -->
+  <circle cx="194" cy="172" r="24" fill="#10B981" stroke="#ECFDF5" stroke-width="5" />
+  <circle cx="194" cy="172" r="8" fill="#FFFFFF" />
+</svg>

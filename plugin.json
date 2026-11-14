@@ -1,0 +1,15 @@
+{
+  "name": "model-committee",
+  "displayName": "Model Committee",
+  "version": "1.0.0",
+  "author": "lhy-loveworld",
+  "homepage": "https://github.com/lhy-loveworld/model-committee",
+  "repository": "https://github.com/lhy-loveworld/model-committee",
+  "description": "Convene a multi-model committee of Gemini and 3rd-party models (Claude, GPT, etc.) to independently research questions and deliberate for up to 3 rounds toward consensus across an entire conversation.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "/model-committee Compare event sourcing vs. transactional outbox for our order service",
+    "/model-committee Audit this architecture for scalability, security, and operational trade-offs",
+    "Convene a model committee to review our auth flow for subtle concurrency bugs"
+  ]
+}
