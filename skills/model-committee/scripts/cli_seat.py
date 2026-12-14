@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Headless CLI seat runner for the Model Committee Antigravity skill.
+"""Headless CLI seat runner for the Model Committee skill.
 
 Runs Claude Code (`claude -p`) and OpenAI Codex CLI (`codex exec`) in
 non-interactive, read-only mode while preserving per-seat session history

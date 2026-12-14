@@ -430,6 +430,40 @@ class TestCliSeat(unittest.TestCase):
         self.assertLess(json_idx, resume_idx)
         self.assertEqual(logs[1]["args"][resume_idx : resume_idx + 3], ["resume", "codex-thread-001", "-"])
 
+    def test_shared_batch_template_resumes_each_seat_on_follow_up(self) -> None:
+        templates = CLI_SEAT.parents[1] / "references" / "templates.md"
+        example = templates.read_text(encoding="utf-8").split("```json\n", 1)[1].split("```", 1)[0]
+        scratch = self.tmp / "committee files"
+        for number in (1, 2):
+            question_dir = scratch / f"q{number}"
+            question_dir.mkdir(parents=True)
+            question = f"Question {number}"
+            (question_dir / "question.md").write_text(question, encoding="utf-8")
+            manifest = json.loads(
+                example.replace("<WORKSPACE>", self.workspace.as_posix())
+                .replace("<SCRATCH>", scratch.as_posix())
+                .replace("<N>", str(number))
+            )
+            for entry in manifest["seats"]:
+                entry["prompt_prefix"] = f"Answer independently as {entry['seat']}."
+            path = question_dir / "cli_batch_r0.json"
+            path.write_text(json.dumps(manifest), encoding="utf-8")
+            proc = self._run_cli(["run-batch", "--manifest", str(path)])
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+            results = json.loads(proc.stdout)["results"]
+            self.assertCountEqual([r["backend"] for r in results], ["claude", "codex"])
+            for result in results:
+                seat = result["seat"]
+                self.assertEqual(result["resumed"], number == 2)
+                self.assertEqual(result["turns"], number)
+                self.assertTrue((question_dir / f"r0_{seat}.md").is_file())
+                self.assertTrue((scratch / "cli_sessions" / f"{seat}.json").is_file())
+            for log in (self.claude_log, self.codex_log):
+                call = json.loads(log.read_text(encoding="utf-8").splitlines()[-1])
+                self.assertEqual(Path(call["cwd"]), self.workspace)
+                self.assertIn(question, call["prompt"])
+                self.assertNotIn(str(scratch), call["prompt"])
+
     def test_run_batch_parallel_and_partial_failure_isolation(self) -> None:
         shared_prompt = self.tmp / "question.md"
         shared_prompt.write_text("# Question Q1\nCompare approach A vs B.\n", encoding="utf-8")

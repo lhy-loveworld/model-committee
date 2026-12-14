@@ -1,145 +1,163 @@
-# Model Committee for Google Antigravity
+# Model Committee for Codex and Google Antigravity
 
 <p align="center">
   <img src="./assets/logo.svg" width="96" height="96" alt="Model Committee Logo" />
 </p>
 
-**Model Committee** (`model-committee`) is a shareable Google Antigravity plugin & skill that lets you assemble a council of **Antigravity swarm models** (Gemini, Claude Opus/Sonnet, GPT-OSS, etc.) and/or **local headless CLI agents** (**Claude Code** via `claude -p` and **OpenAI Codex CLI** via `codex exec`) inside any conversation.
+Use one skill to get independent answers from two or more participants.
+The agent running the conversation chairs the committee. Each participant
+occupies a **seat**. The chair compares the answers and moderates up to three
+debate rounds. It reports a consensus or explains where the participants differ.
 
-When invoked, each selected seat **independently** researches and answers your question first, then deliberates for **up to 3 structured rounds** to reach genuine consensus. The main agent acts as an impartial **Committee Chair**, bringing back either a unified consensus answer or a clear breakdown of split camps — and **automatically applies this committee workflow to all follow-up questions** in the conversation.
+| Host (chair) | Available seats | Start the skill |
+| --- | --- | --- |
+| Codex | Local Codex CLI and Claude Code sessions | `$model-committee` in the CLI or IDE |
+| Antigravity | Swarm models, local CLI sessions, or both | `/model-committee` |
 
----
-
-## How It Works
-
-```mermaid
-flowchart TD
-    U["User Question (Q1, Q2, ...)"] --> C["Committee Chair (Main Agent)"]
-    C --> R0["Phase 2: Blind Independent Research (R0)<br/>Swarm seats seal r0_seat.md | Headless CLI seats run via cli_seat.py"]
-    R0 --> Check0{"Unanimous in R0?"}
-    Check0 -- "Yes (0 debate rounds)" --> Aligned["Consensus Report"]
-    Check0 -- "No" --> D1["Debate Round 1..3 (Parallel)<br/>Cross-examine cruxes + verify facts with read-only tools"]
-    D1 --> CheckR{"Consensus reached<br/>or Round 3 done?"}
-    CheckR -- "Consensus" --> Aligned
-    CheckR -- "Next round (< 3)" --> D1
-    CheckR -- "After Round 3 (Still split)" --> Split["Split Decision Report<br/>Common ground + Camps + Decision rubric"]
-    Aligned --> Warm["Swarm seats sleep at 0 idle tokens &<br/>CLI seats persist session_id/thread_id for Q2, Q3, ..."]
-    Split --> Warm
-```
-
-### Key Design Highlights
-- **Swarm, Headless CLI, or Hybrid Committees:** Mix Antigravity `swarm` models with locally installed **Claude Code (`claude -p`)** and **OpenAI Codex CLI (`codex exec`)** seats in parallel — or run a 100% CLI-only committee with no swarm workers needed.
-- **Dynamic Live Model & CLI Discovery:** Queries `swarm{action: "models", all: true}` and probes installed local CLIs (`scripts/cli_seat.py probe`) at runtime, presenting an interactive multi-select picker (`ask_question`).
-- **True Blind Independence ("Sealed Envelopes"):** Swarm seats write Round 0 (`R0`) answers to isolated files (`r0_<seat>.md`) without reading the board and post only a spoiler-free `[R0 SEALED]` ping; headless CLI seats receive `question.md` over `stdin` with zero exposure to `<SCRATCH>` paths, while `cli_seat.py` writes `r0_<seat>.md` directly from the host process — eliminating anchoring bias.
-- **Read-Only Sandboxed Research:** Headless CLI seats default to strict read-only execution (`claude -p --permission-mode dontAsk --allowedTools Read,Glob,Grep,WebSearch,WebFetch --disallowedTools Edit,Write,NotebookEdit`; `codex exec --sandbox read-only` / `-c sandbox_mode="read-only"`).
-- **Persistent Context Across Rounds & Follow-Ups:** Swarm workers stay `waiting` at **zero idle token cost** between turns, while `cli_seat.py` saves each CLI seat's `session_id` / `thread_id` under `<SCRATCH>/cli_sessions/<seat>.json` and automatically resumes it (`--resume` / `codex exec ... resume`) across `D1..D3` and `Q2`, `Q3`, ...
-- **Anti-Sycophancy Deliberation Charter:** Seats verify contested code, math, or web claims using tools and are instructed never to cave out of politeness or majority pressure — shifting only on stronger evidence or proposing explicit conditional syntheses when assumptions differ.
-
----
-
-## Headless CLI Support (Claude Code & Codex CLI)
-
-To use local headless CLI seats, install and authenticate whichever CLI(s) you want on your machine (Python 3 standard library only — no extra pip packages required):
-
-- **Claude Code (`claude`)**: Auto-discovered on `PATH`, `~/.local/bin`, `~/.claude/local`, `~/.claude/remote/ccd-cli` (Claude Desktop remote SSH), nvm/volta/bun/homebrew, or via `CLAUDE_BIN`. Must be authenticated locally on the host (`claude auth login`, `claude setup-token`, or `ANTHROPIC_API_KEY`; note that Claude Desktop remote SSH installs the binary under `~/.claude/remote/ccd-cli/` without persisting local OAuth credentials for standalone headless runs).
-- **OpenAI Codex CLI (`codex`)**: Auto-discovered on `PATH`, `~/.local/bin`, `~/.codex/packages/standalone/current/bin`, nvm/volta/bun/homebrew, or via `CODEX_BIN`. Authenticate with `codex login` or `OPENAI_API_KEY`.
-
-The bundled helper [`skills/model-committee/scripts/cli_seat.py`](./skills/model-committee/scripts/cli_seat.py) handles:
-- `probe` — detects installed `claude` / `codex` binaries (including common non-login shell locations), versions, and local authentication status (`claude auth status` / `codex login status`).
-- `run` / `run-batch` — executes one or many CLI seats concurrently in read-only mode, captures structured JSON/JSONL output, strips nested `CLAUDECODE` env vars, re-applies model/effort/read-only flags on resumed Claude runs, uses `-c sandbox_mode="read-only"` on resumed Codex runs, and persists `session_id` / `thread_id` per seat.
-- `status` / `reset` — inspects or clears saved per-seat session state.
-
----
+The host and the seats are separate choices. For example, Codex can chair a
+committee with one Codex CLI seat and one Claude Code seat. You can also choose
+two sessions on the same CLI. They use separate histories and may use the same
+model.
 
 ## Installation
 
-This repository is packaged as an **Antigravity Plugin** (`plugin.json` + `skills/model-committee/`), so you can install it as a one-command plugin **or** copy the standalone skill folder directly.
+### Codex
 
-> [!IMPORTANT]
-> If you previously installed `model-committee` manually in `~/.gemini/config/skills/model-committee`, remove that folder before installing the plugin version so you don't have duplicate copies.
+Install the complete [skill folder](skills/model-committee) with its scripts
+and references. In Codex, ask the skill installer to download that folder.
 
-### Option 1: Antigravity CLI (1 Command)
-```bash
+```text
+$skill-installer Install https://github.com/lhy-loveworld/model-committee/tree/main/skills/model-committee
+```
+
+To test a branch, replace `main` in the URL with its commit SHA. For a manual
+installation, run these commands from the root of the checkout. Choose one
+[Codex skill location](https://developers.openai.com/codex/skills/).
+
+```sh
+# Make the skill available to your user account.
+mkdir -p "$HOME/.agents/skills"
+cp -R skills/model-committee "$HOME/.agents/skills/"
+```
+
+For a single project, copy the folder to
+`<your-repo>/.agents/skills/model-committee/` instead. If the skill does not
+appear in `/skills` in the Codex CLI, restart Codex.
+
+### Antigravity
+
+Use the Antigravity CLI to install the plugin.
+
+```sh
 agy plugin install https://github.com/lhy-loveworld/model-committee
 ```
 
-### Option 2: Ask Antigravity Directly in Chat
-Paste this into any Antigravity conversation on another device:
-> Install the `model-committee` plugin from `https://github.com/lhy-loveworld/model-committee` into `~/.gemini/config/plugins/model-committee`.
+You can also ask Antigravity to install the plugin from this repository or
+clone it into your plugin directory.
 
-### Option 3: Manual Clone / Copy (Global or Project-Scoped)
-
-**Global plugin (macOS / Linux):**
-```bash
+```sh
 git clone https://github.com/lhy-loveworld/model-committee ~/.gemini/config/plugins/model-committee
 ```
 
-**Global plugin (Windows PowerShell):**
+On Windows, use PowerShell.
+
 ```powershell
 git clone https://github.com/lhy-loveworld/model-committee "$HOME\.gemini\config\plugins\model-committee"
 ```
 
-**Workspace / Team Repository (`.agents/skills/`):**
-Copy `skills/model-committee` into `<your-repo>/.agents/skills/model-committee` and commit it to share with teammates automatically.
+If you already installed the standalone skill in
+`~/.gemini/config/skills/model-committee`, keep only one copy active in
+Antigravity.
 
----
+## Set up CLI seats
+
+Skip this step for an Antigravity swarm-only committee. Each CLI seat needs
+Python 3 and an installed, authenticated CLI on the host. The runner uses the
+Python standard library.
+
+| CLI | Sign in | Check status | Optional executable path |
+| --- | --- | --- | --- |
+| Codex CLI | `codex login` | `codex login status` | `CODEX_BIN` |
+| Claude Code | `claude auth login` | `claude auth status` | `CLAUDE_BIN` |
+
+The [runner](skills/model-committee/scripts/cli_seat.py) checks the path
+overrides, `PATH`, and common installation locations. A Claude Desktop remote
+SSH installation may supply a binary without a local login. Run the probe from
+the repository root to check what the host can find.
+
+```sh
+python3 skills/model-committee/scripts/cli_seat.py probe
+```
+
+The runner also supports `run` for one seat, `run-batch` for parallel seats,
+`status` to inspect stored sessions, and `reset` to remove session IDs.
+
+The probe checks installation and login status. Each CLI still needs access to
+its provider and local session storage. The host may ask for approval. Each
+seat receives the question and relevant workspace context. Select CLIs and
+models that you want to use with that information.
 
 ## Usage
 
-Invoke the skill in any conversation with **`/model-committee`** or natural language:
+In Codex, name the seats and ask a question in the same prompt.
 
-- **Interactive model & CLI picker first:**
-  ```text
-  /model-committee
-  ```
-- **Pick seats + ask a question immediately:**
-  ```text
-  /model-committee Compare Postgres logical replication vs. Debezium + Kafka for CDC at 10k writes/sec.
-  ```
-- **Hybrid committee (Antigravity swarm + local headless CLIs):**
-  ```text
-  Form a model committee with Gemini 4 Hydrogen, headless Claude Code (opus), and headless Codex CLI to audit our auth middleware for race conditions.
-  ```
-- **Headless CLI-only committee:**
-  ```text
-  Convene a committee with headless Claude Code and Codex CLI to review our database migration plan.
-  ```
+```text
+$model-committee Use Claude Code and Codex CLI to review our database migration plan.
+```
 
-### Mid-Conversation Roster Controls
-Once active, **all follow-up questions** automatically go through the committee until you end it. You can also say:
-- *"Add headless Codex CLI to the committee"* or *"Add Gemini 3.8 Flash to the committee"*
-- *"Remove GPT-OSS from the committee"* or *"Switch Claude Code to sonnet"*
-- *"Ask just Codex CLI to expand on its second point"*
-- *"Exit committee mode"* (returns to normal single-agent replies)
+In Antigravity, you can combine swarm and CLI seats.
 
----
+```text
+/model-committee Use a Gemini swarm model and Codex CLI to compare two caching strategies.
+```
+
+To choose participants first, invoke the skill without a question. The chair
+asks for the roster before starting work. You can also ask for a model
+committee in plain language.
+
+Follow-up questions use the current roster. You can change it or end the
+committee at any time.
+
+- “Add a second Codex CLI seat.”
+- “Switch Claude Code to sonnet.”
+- “Ask just Codex CLI to expand on its second point.”
+- “Exit committee mode.”
+
+## How it works
+
+```mermaid
+flowchart TD
+    Q["Question"] --> R0["Collect independent answers in parallel"]
+    R0 --> Check{"Do all seats agree?"}
+    Check -- Yes --> Consensus["Report consensus"]
+    Check -- No --> Limit{"Three rounds complete?"}
+    Limit -- No --> Debate["Share the answers and verify disputed claims"]
+    Debate --> Check
+    Limit -- Yes --> Split["Report the split and explain the trade-offs"]
+```
+
+- **Independent answers.** Each seat receives the same question. The chair
+  withholds peer responses until all seats finish the first round.
+- **Read-only research.** The CLI runner requests read-only access for Codex
+  and restricts Claude Code tools. The chair stores replies outside project
+  files. Swarm workers write their own responses and notify the chair.
+- **Debate.** The chair shares the previous answers and remaining disputes.
+  Seats verify claims and explain any changes. Agreement requires every
+  seat to support the same recommendation.
+- **Follow-ups.** The runner stores each CLI session ID under
+  `<SCRATCH>/cli_sessions/` and resumes it across rounds and questions.
+  Antigravity keeps its swarm workers available for follow-ups.
+
+The [shared instructions](skills/model-committee/SKILL.md) define the committee
+protocol. The chair loads only the [Codex](skills/model-committee/references/codex.md)
+or [Antigravity](skills/model-committee/references/antigravity.md) adapter for
+the current host. Both use the same [templates](skills/model-committee/references/templates.md)
+and Python runner.
 
 ## Testing
 
-Run the unit tests (uses mock `claude` and `codex` binaries, no API keys required):
+Run the tests from the repository root. They use mock CLIs and need no API keys.
 
-```bash
+```sh
 python3 -m unittest discover -s tests -v
-```
-
----
-
-## Repository Layout
-
-```text
-model-committee/
-├── plugin.json                              # Antigravity plugin manifest
-├── assets/
-│   └── logo.svg                             # Plugin icon (light & dark theme ready)
-├── skills/
-│   └── model-committee/
-│       ├── SKILL.md                         # Chair orchestration runbook (Swarm + Headless CLI)
-│       ├── references/
-│       │   └── templates.md                 # Swarm & CLI charters, manifests, round prompts & reports
-│       └── scripts/
-│           └── cli_seat.py                  # Headless Claude Code & Codex CLI seat runner (stdlib-only)
-├── tests/
-│   └── test_cli_seat.py                     # Unit tests with mock claude & codex CLIs
-├── README.md
-└── LICENSE
 ```
