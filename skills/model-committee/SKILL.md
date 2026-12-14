@@ -22,14 +22,16 @@ Choose the adapter for the agent that runs this conversation. Read only that
 adapter. The installed CLIs and the models in the user's question do not
 identify the host.
 
-- In Codex, use [the Codex adapter](references/codex.md) for CLI seats.
+- In Codex, use [the Codex adapter](references/codex.md) for native
+  subagents, CLI seats, or both.
 - In Antigravity, use [the Antigravity adapter](references/antigravity.md)
   for swarm, CLI, or hybrid committees, including CLI-only requests.
 
-If the host is unclear, use the Antigravity adapter when its native `swarm`
-tool is available. Otherwise use the Codex CLI-only procedure if you can run
-local commands and read and write files. If you lack the required tools,
-explain what is missing. Never simulate a participant.
+Prefer the host's native seats. Hide its own CLI unless the user explicitly
+selects that CLI. Apply this rule when adding seats to an existing roster too.
+If the host is unclear, check for the native Antigravity `swarm` tool or
+Codex subagent tools. Ask which host to use if still ambiguous. If you lack
+the required tools, explain what is missing. Never simulate a participant.
 
 Use the adapter for discovery, user input, scratch storage, dispatch, and
 waiting. Use [the shared templates](references/templates.md) for the question,
@@ -38,18 +40,22 @@ CLI prompts, batch manifest, debate brief, and final report. Resolve
 
 ## Assemble the committee
 
-1. Follow the adapter's discovery procedure. For local CLI seats run
-   `python3 "<skill_dir>/scripts/cli_seat.py" probe`. Map Claude Code to
-   `claude` and Codex CLI to `codex`. Offer entries with `available: true`.
+1. Follow the adapter's discovery procedure. Use its host-specific probe.
+   Map Claude Code to `claude`, Codex CLI to `codex`, and AGY CLI to `agy`.
+   Offer only CLI entries with `available: true`. For AGY, select the exact
+   model ID from `agy.models`. Hide `gemini-pro-orchestrator*` unless requested.
    An `authenticated` value of `null` means that the check was inconclusive.
-   Report an unavailable requested CLI and its `auth_detail` if present.
+   If the host blocks discovery, follow its normal approval process before
+   concluding that a CLI is unavailable. Report any remaining `auth_detail`
+   for a requested CLI without credentials.
 2. Use the seats the user named. Keep each requested model and effort level.
    If the roster is incomplete, ask the user to select at least two seats.
    Recommend two to five. Two seats may use the same CLI if the user chooses
    that setup. The chair does not count as a seat.
 3. Give each seat a unique lowercase name with hyphens, such as `codex-cli`
-   and `codex-cli-2`. Reserve `all` and `coordinator`. Keep the roster, seat
-   names, workspace, and adapter's `<SCRATCH>` directory for this conversation.
+   and `gemini-agy`. Reserve `all` and `coordinator`. Track each seat's name,
+   native agent or CLI backend, model, and effort. Keep the workspace and
+   adapter's `<SCRATCH>` directory for this conversation.
 4. If the user has given a question, start immediately. Otherwise confirm
    the roster and ask for the first question. Wait for it before dispatch.
 
@@ -74,7 +80,8 @@ CLI prompts, batch manifest, debate brief, and final report. Resolve
 4. **Stop at consensus or after D3.** Consensus requires every seat to endorse
    the same answer with no unresolved material disagreement. A conditional
    recommendation counts if all seats endorse the same conditions. Check the
-   evidence as well as the verdicts. A majority alone cannot decide.
+   evidence as well as the verdicts. Compare the latest replies when a seat
+   cites a peer's earlier position. A majority alone cannot decide.
 5. **Report the result.** Name the participants and the round. For consensus,
    give the answer, evidence that changed positions, and caveats. For a split,
    give common ground, each camp's reasoning, and when to prefer each choice.
@@ -118,7 +125,7 @@ Apply roster changes before dispatch. Use the adapter for host-specific changes.
   Include enough prior context in the next question for a new participant.
 - **Remove a CLI seat.** Omit it from future manifests and run
   `python3 "<skill_dir>/scripts/cli_seat.py" reset --state-dir "<SCRATCH>/cli_sessions" --seat "<seat>"`.
-- **Change model or effort.** Update the seat's `model` or `effort`. Use
+- **Change CLI model or effort.** Update the seat's `model` or `effort`. Use
   `new_session: true` only on the first request for a fresh session.
 - **Ask one seat.** Address only that seat. For a CLI seat use a one-seat
   batch with its existing state. Relay the reply and keep the full roster

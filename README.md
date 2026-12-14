@@ -9,15 +9,16 @@ The agent running the conversation chairs the committee. Each participant
 occupies a **seat**. The chair compares the answers and moderates up to three
 debate rounds. It reports a consensus or explains where the participants differ.
 
-| Host (chair) | Available seats | Start the skill |
-| --- | --- | --- |
-| Codex | Local Codex CLI and Claude Code sessions | `$model-committee` in the CLI or IDE |
-| Antigravity | Swarm models, local CLI sessions, or both | `/model-committee` |
+| Host (chair) | Preferred seats | External CLI options | Explicit request only |
+| --- | --- | --- | --- |
+| Codex | Native Codex subagents | Claude Code, AGY CLI for Gemini | Codex CLI |
+| Antigravity | Native swarm models | Claude Code, Codex CLI | AGY CLI |
 
-The host and the seats are separate choices. For example, Codex can chair a
-committee with one Codex CLI seat and one Claude Code seat. You can also choose
-two sessions on the same CLI. They use separate histories and may use the same
-model.
+The chair does not vote. You can combine native and CLI seats. For example,
+Codex can ask a native subagent, Claude Code, and Gemini to review the same
+change. The chair hides its own CLI by default. Ask for “Codex CLI” in Codex
+or “AGY CLI” in Antigravity to use a separate session on the host's CLI.
+If the host cannot start a requested agent, the chair asks how to proceed.
 
 ## Installation
 
@@ -71,7 +72,7 @@ Antigravity.
 
 ## Set up CLI seats
 
-Skip this step for an Antigravity swarm-only committee. Each CLI seat needs
+Skip this step for a committee with only native agents. Each CLI seat needs
 Python 3 and an installed, authenticated CLI on the host. The runner uses the
 Python standard library.
 
@@ -79,6 +80,7 @@ Python standard library.
 | --- | --- | --- | --- |
 | Codex CLI | `codex login` | `codex login status` | `CODEX_BIN` |
 | Claude Code | `claude auth login` | `claude auth status` | `CLAUDE_BIN` |
+| Antigravity CLI (AGY) | `agy login` | `agy login --status` | `AGY_BIN` |
 
 The [runner](skills/model-committee/scripts/cli_seat.py) checks the path
 overrides, `PATH`, and common installation locations. A Claude Desktop remote
@@ -86,8 +88,20 @@ SSH installation may supply a binary without a local login. Run the probe from
 the repository root to check what the host can find.
 
 ```sh
-python3 skills/model-committee/scripts/cli_seat.py probe
+python3 skills/model-committee/scripts/cli_seat.py probe --host codex
+python3 skills/model-committee/scripts/cli_seat.py probe --host antigravity
 ```
+
+Add `--include-host-cli` to include the host's CLI. Run `probe` without
+`--host` to check all three CLIs. The probe only checks CLI seats. The
+host supplies its own native agents.
+
+The runner also checks `~/.gemini/bin/agy`. It uses `agy models` to list
+model IDs. Choose an exact ID from `agy.models` when you need a specific
+Gemini variant. Use a version of AGY that supports
+[streaming JSON](https://antigravity.google/docs/cli/headless/),
+`--disable-slash-commands`, and session-only `--settings`. The runner was
+tested with AGY 1.5.30.
 
 The runner also supports `run` for one seat, `run-batch` for parallel seats,
 `status` to inspect stored sessions, and `reset` to remove session IDs.
@@ -102,7 +116,7 @@ models that you want to use with that information.
 In Codex, name the seats and ask a question in the same prompt.
 
 ```text
-$model-committee Use Claude Code and Codex CLI to review our database migration plan.
+$model-committee Use Codex, Claude Code, and Gemini to review our database migration plan.
 ```
 
 In Antigravity, you can combine swarm and CLI seats.
@@ -118,7 +132,7 @@ committee in plain language.
 Follow-up questions use the current roster. You can change it or end the
 committee at any time.
 
-- “Add a second Codex CLI seat.”
+- “Add a separate Codex CLI seat.”
 - “Switch Claude Code to sonnet.”
 - “Ask just Codex CLI to expand on its second point.”
 - “Exit committee mode.”
@@ -138,15 +152,17 @@ flowchart TD
 
 - **Independent answers.** Each seat receives the same question. The chair
   withholds peer responses until all seats finish the first round.
-- **Read-only research.** The CLI runner requests read-only access for Codex
-  and restricts Claude Code tools. The chair stores replies outside project
-  files. Swarm workers write their own responses and notify the chair.
+- **Read-only research.** The chair instructs native seats to leave the project
+  unchanged. The runner requests the Codex read-only sandbox and restricts
+  Claude Code tools. AGY receives [session permission rules](https://antigravity.google/docs/permissions/?tab=cli)
+  that deny file writes, commands, MCP calls, and browser actions. AGY seats
+  require persistent sessions and do not accept extra CLI arguments.
 - **Debate.** The chair shares the previous answers and remaining disputes.
   Seats verify claims and explain any changes. Agreement requires every
   seat to support the same recommendation.
 - **Follow-ups.** The runner stores each CLI session ID under
   `<SCRATCH>/cli_sessions/` and resumes it across rounds and questions.
-  Antigravity keeps its swarm workers available for follow-ups.
+  The chair reuses native agent IDs. If a session is lost, the chair reports it.
 
 The [shared instructions](skills/model-committee/SKILL.md) define the committee
 protocol. The chair loads only the [Codex](skills/model-committee/references/codex.md)

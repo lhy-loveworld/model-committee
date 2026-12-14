@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Headless CLI seat runner for the Model Committee skill.
 
-Runs Claude Code (`claude -p`) and OpenAI Codex CLI (`codex exec`) in
+Runs Claude Code, Codex CLI, and Antigravity CLI in
 non-interactive, read-only mode while preserving per-seat session history
 across debate rounds (R0 -> D1..D3) and follow-up questions (Q2, Q3, ...).
 
@@ -17,6 +17,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +28,8 @@ from typing import Any
 DEFAULT_CLAUDE_ALLOWED_TOOLS = ("Read", "Glob", "Grep", "WebSearch", "WebFetch")
 DEFAULT_CLAUDE_DISALLOWED_TOOLS = ("Edit", "Write", "NotebookEdit")
 DEFAULT_TIMEOUT_SEC = 600
+CLI_BACKENDS = ("claude", "codex", "agy")
+HOST_CLI = {"codex": "codex", "antigravity": "agy"}
 
 
 def _utc_now_iso() -> str:
@@ -73,6 +76,13 @@ def _fallback_candidate_paths(backend: str, home: Path) -> list[tuple[Path, str]
                 (home / ".claude" / "local" / "node_modules" / ".bin" / "claude", "fallback"),
             ]
         )
+    elif backend == "agy":
+        candidates.extend(
+            [
+                (home / ".gemini" / "bin" / "agy", "fallback"),
+                (home / ".local" / "bin" / "agy", "fallback"),
+            ]
+        )
 
     common_dirs = [
         home / ".npm-global" / "bin",
@@ -114,10 +124,10 @@ def _fallback_candidate_paths(backend: str, home: Path) -> list[tuple[Path, str]
 
 
 def _resolve_binary_with_source(backend: str) -> tuple[str | None, str | None]:
-    if backend not in ("claude", "codex"):
-        raise ValueError(f"Unsupported backend: {backend!r} (expected 'claude' or 'codex')")
+    if backend not in CLI_BACKENDS:
+        raise ValueError(f"Unsupported backend: {backend!r}")
 
-    env_var = "CLAUDE_BIN" if backend == "claude" else "CODEX_BIN"
+    env_var = f"{backend.upper()}_BIN"
     override = os.environ.get(env_var)
     if override:
         return override, "env"
@@ -210,6 +220,42 @@ def _probe_auth(backend: str, binary: str, source: str | None) -> tuple[bool | N
     return None, None
 
 
+def _probe_agy(binary: str) -> dict[str, Any]:
+    """Check login without printing the account name. Only advertise usable model IDs."""
+    result: dict[str, Any] = {"available": False, "models": [], "authenticated": None, "auth_detail": None}
+    try:
+        login = subprocess.run(
+            [binary, "login", "--status"], stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=15,
+        )
+        if login.returncode:
+            result["authenticated"] = False if login.returncode == 1 else None
+            result["auth_detail"] = "AGY login check failed. Check host permissions and run `agy login --status`."
+            if "authentication required" in (login.stdout + login.stderr).lower():
+                result["auth_detail"] = "AGY authentication required. Run `agy login`."
+            return result
+        result["authenticated"] = True
+        listing = subprocess.run(
+            [binary, "models"], stdin=subprocess.DEVNULL,
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        result["auth_detail"] = f"AGY discovery failed: {exc}"
+        return result
+
+    # Each row starts with the model ID, then whitespace and the display name.
+    models = []
+    for line in listing.stdout.splitlines():
+        row = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_./:-]*)(?:\t| {2,})\S.*", line.strip())
+        if row:
+            models.append(row[1])
+    if listing.returncode or not models:
+        result["auth_detail"] = "Could not list AGY models. Check `agy models` and host permissions."
+        return result
+    result.update(available=True, models=models)
+    return result
+
+
 def _probe_binary(backend: str) -> dict[str, Any]:
     binary, source = _resolve_binary_with_source(backend)
     if not binary or not _is_executable_file(Path(binary)):
@@ -242,16 +288,18 @@ def _probe_binary(backend: str) -> dict[str, Any]:
     except (OSError, subprocess.TimeoutExpired):
         version = None
 
-    authenticated, auth_detail = _probe_auth(backend, binary, source)
-    return {
-        "available": authenticated is not False,
+    report: dict[str, Any] = {
         "installed": True,
-        "authenticated": authenticated,
-        "auth_detail": auth_detail,
         "source": source,
         "path": binary,
         "version": version,
     }
+    if backend == "agy":
+        report.update(_probe_agy(binary))
+    else:
+        authenticated, auth_detail = _probe_auth(backend, binary, source)
+        report.update(available=authenticated is not False, authenticated=authenticated, auth_detail=auth_detail)
+    return report
 
 
 def _state_path(state_dir: Path, seat: str) -> Path:
@@ -432,6 +480,68 @@ def _build_codex_cmd(
     return cmd
 
 
+def _agy_read_only_settings() -> str:
+    """Preserve the user's restrictions when AGY replaces the session permission lists."""
+    path = Path.home() / ".gemini" / "antigravity-cli" / "settings.json"
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    permissions = settings.get("permissions", {}) if isinstance(settings, dict) else None
+    if not isinstance(permissions, dict):
+        raise ValueError("Invalid AGY permissions in settings.json")
+    deny = permissions.get("deny", [])
+    ask = permissions.get("ask", [])
+    if not isinstance(deny, list) or not isinstance(ask, list):
+        raise ValueError("Invalid AGY deny or ask list in settings.json")
+    blocked = ["write_file(*)", "command(*)", "mcp(*)", "execute_url(*)"]
+    return json.dumps({"agentMode": "", "permissions": {"deny": deny + blocked, "ask": ask}})
+
+
+def _build_agy_cmd(
+    binary: str,
+    *,
+    session_id: str | None,
+    model: str | None,
+    effort: str | None,
+) -> list[str]:
+    # One user event on stdin keeps the full prompt out of the process arguments.
+    cmd = [
+        binary, "--input-format", "stream-json", "--output-format", "stream-json",
+        "--disable-slash-commands", "--settings", _agy_read_only_settings(),
+    ]
+    if session_id:
+        cmd.extend(["--conversation", session_id])
+    if model:
+        cmd.extend(["--model", model])
+    if effort:
+        cmd.extend(["--effort", effort])
+    return cmd
+
+
+def _parse_agy_result(proc: subprocess.CompletedProcess[str]) -> tuple[str, str]:
+    """Accept only the terminal result. Ignore intermediate messages and tool events."""
+    result = None
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(event, dict) and event.get("event") == "result":
+            result = event.get("result")
+    if not isinstance(result, dict):
+        raise ValueError(proc.stderr.strip() or "AGY CLI returned no result event")
+    if proc.returncode or result.get("status") != "SUCCESS":
+        raise ValueError(result.get("error") or proc.stderr.strip() or f"AGY status: {result.get('status')}")
+    response = result.get("response")
+    conversation_id = result.get("conversation_id")
+    if not isinstance(response, str) or not response.strip():
+        raise ValueError("AGY CLI returned an empty response")
+    if not isinstance(conversation_id, str) or not conversation_id.strip():
+        raise ValueError("AGY CLI returned no conversation ID")
+    return conversation_id, response.strip()
+
+
 @dataclass
 class SeatSpec:
     seat: str
@@ -455,12 +565,12 @@ class SeatSpec:
 def run_seat(spec: SeatSpec) -> dict[str, Any]:
     started = time.monotonic()
 
-    if spec.backend not in ("claude", "codex"):
+    if spec.backend not in CLI_BACKENDS:
         return {
             "seat": spec.seat,
             "backend": spec.backend,
             "status": "error",
-            "error": f"Unsupported backend: {spec.backend!r} (expected 'claude' or 'codex')",
+            "error": f"Unsupported backend: {spec.backend!r}. Choose from {', '.join(CLI_BACKENDS)}.",
         }
 
     binary = _resolve_binary(spec.backend)
@@ -493,6 +603,7 @@ def run_seat(spec: SeatSpec) -> dict[str, Any]:
         env.pop("CLAUDECODE", None)
 
     tmp_last_msg: Path | None = None
+    prompt = spec.prompt_text
     try:
         if spec.backend == "claude":
             cmd = _build_claude_cmd(
@@ -507,6 +618,15 @@ def run_seat(spec: SeatSpec) -> dict[str, Any]:
                 disallowed_tools=spec.disallowed_tools,
                 extra_args=spec.extra_args,
             )
+        elif spec.backend == "agy":
+            if spec.ephemeral:
+                raise ValueError("AGY CLI does not support ephemeral sessions")
+            if not spec.read_only or spec.extra_args:
+                raise ValueError("AGY seats require read-only sessions without extra CLI arguments")
+            cmd = _build_agy_cmd(
+                binary, session_id=prior_session_id, model=effective_model, effort=effective_effort,
+            )
+            prompt = json.dumps({"event": "user", "message": {"content": prompt}}) + "\n"
         else:
             fd, tmp_name = tempfile.mkstemp(prefix=f"codex_last_{spec.seat}_", suffix=".md")
             os.close(fd)
@@ -525,7 +645,7 @@ def run_seat(spec: SeatSpec) -> dict[str, Any]:
         try:
             proc = subprocess.run(
                 cmd,
-                input=spec.prompt_text,
+                input=prompt,
                 capture_output=True,
                 text=True,
                 cwd=str(spec.cwd),
@@ -592,6 +712,10 @@ def run_seat(spec: SeatSpec) -> dict[str, Any]:
                     "error": "Claude CLI returned an empty 'result' field",
                     "elapsed_sec": elapsed,
                 }
+        elif spec.backend == "agy":
+            new_session_id, result_text = _parse_agy_result(proc)
+            if prior_session_id and new_session_id != prior_session_id:
+                raise ValueError("AGY did not resume the requested conversation")
         else:
             parsed_tid, messages, stream_errors = _parse_codex_jsonl(proc.stdout)
             new_session_id = parsed_tid or prior_session_id
@@ -661,6 +785,15 @@ def run_seat(spec: SeatSpec) -> dict[str, Any]:
             "turns": turns,
             "elapsed_sec": elapsed,
         }
+    except (ValueError, OSError) as exc:
+        return {
+            "seat": spec.seat,
+            "backend": spec.backend,
+            "status": "error",
+            "resumed": bool(prior_session_id),
+            "error": str(exc),
+            "elapsed_sec": round(time.monotonic() - started, 2),
+        }
     finally:
         if tmp_last_msg is not None:
             try:
@@ -691,11 +824,9 @@ def _compose_prompt(
     return composed + "\n"
 
 
-def _cmd_probe(_args: argparse.Namespace) -> int:
-    report = {
-        "claude": _probe_binary("claude"),
-        "codex": _probe_binary("codex"),
-    }
+def _cmd_probe(args: argparse.Namespace) -> int:
+    hidden = None if args.include_host_cli else HOST_CLI.get(args.host)
+    report = {backend: _probe_binary(backend) for backend in CLI_BACKENDS if backend != hidden}
     print(json.dumps(report, indent=2))
     return 0
 
@@ -843,15 +974,17 @@ def _cmd_reset(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Run headless Claude Code and Codex CLI seats for Model Committee."
+        description="Run Claude Code, Codex CLI, and Antigravity CLI seats for Model Committee."
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_probe = sub.add_parser("probe", help="Check whether claude and codex CLIs are installed.")
+    p_probe = sub.add_parser("probe", help="Check CLI availability and list AGY model IDs.")
+    p_probe.add_argument("--host", choices=HOST_CLI, help="Skip the CLI of this host.")
+    p_probe.add_argument("--include-host-cli", action="store_true", help="Also probe the host's CLI.")
     p_probe.set_defaults(func=_cmd_probe)
 
     p_run = sub.add_parser("run", help="Run one turn for a single headless CLI seat.")
-    p_run.add_argument("--backend", required=True, choices=["claude", "codex"])
+    p_run.add_argument("--backend", required=True, choices=CLI_BACKENDS)
     p_run.add_argument("--seat", required=True, help="Committee seat name (e.g. claude-cli).")
     p_run.add_argument("--prompt-file", help="Path to prompt markdown/text file.")
     p_run.add_argument("--prompt", help="Inline prompt text (alternative to --prompt-file).")

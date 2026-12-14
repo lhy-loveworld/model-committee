@@ -20,6 +20,7 @@ Save the same input for every seat in `<SCRATCH>/q<N>/question.md`.
 ## CLI batch
 
 Write `<SCRATCH>/q<N>/cli_batch_<phase>.json`. Include only selected CLI seats.
+Omit native subagents and swarm workers. Skip this file for native-only rounds.
 Replace each `prompt_prefix` with the appropriate text below. Set `<SEAT>` to
 the entry's name and `<DISPLAY_NAME>` to its CLI and requested model, if any.
 Encode the text as a JSON string. The helper appends the contents of
@@ -48,6 +49,11 @@ Encode the text as a JSON string. The helper appends the contents of
 }
 ```
 
+The example shows two CLI seats on Antigravity. In Codex, a native Codex
+seat runs outside the batch. For Gemini through AGY CLI, use `"backend": "agy"`
+and `"model": "<exact ID from agy.models>"`. Set the seat name, prefix, and
+output file to match. Include a host's own CLI only on explicit request.
+
 For a requested model or effort, add `model` or `effort` to that seat.
 For two sessions on one CLI, use the same `backend` with different seat names
 and output files. Keep each seat name stable across phases.
@@ -56,6 +62,11 @@ and output files. Keep each seat name stable across phases.
 | --- | --- | --- | --- |
 | `r0` | `question.md` | Independent answer | `r0_<SEAT>.md` |
 | `d1`, `d2`, `d3` | `brief_d<R>.md` | Debate | `d<R>_<SEAT>.md` |
+
+## Prompts for native Codex and CLI seats
+
+For a native Codex seat, send the prefix followed by the shared input text.
+For a CLI seat, the runner combines the prefix and the input file.
 
 ### Independent answer
 

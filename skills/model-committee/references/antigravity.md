@@ -7,6 +7,14 @@ or call `invoke_subagent` or `run_workflow`.
 
 ## Discover seats
 
+Prefer native swarm seats for Gemini and other Antigravity models. Offer
+Claude Code and Codex CLI as external seats. For CLI discovery run
+`python3 "<skill_dir>/scripts/cli_seat.py" probe --host antigravity`.
+This skips AGY CLI. Append `--include-host-cli` only when the user explicitly
+asks for an AGY CLI seat, including a CLI-only request that names Gemini.
+Use `agy.models` for that seat. Never send a swarm model ID to a CLI without
+checking that CLI's model list.
+
 - For an explicit CLI-only request or if `swarm` is unavailable, skip all swarm and
   board tools. Run the CLI probe. Report any requested swarm seats that cannot run
   and wait for the user to choose how to proceed.
@@ -22,6 +30,7 @@ or call `invoke_subagent` or `run_workflow`.
   the available CLIs. Prefix the first option with `(Recommended)`. Explain that
   *Other* accepts custom tiers, CLI models, effort settings, and repeat seats.
   If the user specified a seat type, restrict the choices to that type.
+  If `ask_question` is unavailable, ask in chat.
 
 ## Dispatch a phase
 

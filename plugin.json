@@ -5,7 +5,7 @@
   "author": "lhy-loveworld",
   "homepage": "https://github.com/lhy-loveworld/model-committee",
   "repository": "https://github.com/lhy-loveworld/model-committee",
-  "description": "Convene a multi-model committee combining Antigravity swarm models (Gemini, Claude, GPT, etc.) and/or local headless Claude Code and Codex CLI seats to independently research questions and deliberate for up to 3 rounds toward consensus across an entire conversation.",
+  "description": "Convene a committee of native agents and CLI seats in Antigravity or Codex. Compare independent answers and debate differences for up to three rounds. Use Claude Code, Codex CLI, or AGY CLI for external seats.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "/model-committee Compare event sourcing vs. transactional outbox for our order service",
